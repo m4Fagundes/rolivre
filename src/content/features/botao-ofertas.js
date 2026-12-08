@@ -12,6 +12,10 @@ RL.register({
   id: "pedemMeus",
   test: () => !!document.querySelector('ul a[href$="/trades"]'),
   async mount() {
+    if (sessionStorage.getItem("rlAbrirOfertas")) {
+      sessionStorage.removeItem("rlAbrirOfertas");
+      RL.call("abrirOfertas").catch(() => {});
+    }
     const trade = document.querySelector('ul a[href$="/trades"]')?.closest("li");
     if (!trade) return;
     let li = trade.parentElement.querySelector("li[data-rl-ofertas]");
@@ -22,9 +26,16 @@ RL.register({
       a.setAttribute("href", "#");
       a.setAttribute("title", "Anúncios do Rolimon's que pedem itens seus (RoLivre)");
       a.className = a.className.replace(/\bbg-shift-\d+\b/g, ""); // "ativo" do Trade
-      a.addEventListener("click", (e) => {
+      a.addEventListener("click", async (e) => {
         e.preventDefault();
-        RL.call("abrirOfertas").catch(() => {});
+        try {
+          await RL.call("abrirOfertas");
+        } catch (_) {
+          // A extensao foi atualizada e esta aba ainda roda a copia velha (que
+          // nao fala mais com ela): recarrega e a copia nova abre as Ofertas.
+          sessionStorage.setItem("rlAbrirOfertas", "1");
+          location.reload();
+        }
       });
       const icone = a.querySelector(".icon")?.parentElement;
       if (icone) icone.innerHTML = ICONE_OFERTAS;

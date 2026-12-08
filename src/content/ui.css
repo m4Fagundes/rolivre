@@ -244,6 +244,7 @@ html.rl-sem-anuncios [id*="-Abp-"] { display: none !important; }
 /* --- Calculadora de troca ------------------------------------------------------- */
 .rl-troca-resumo {
   --rl-cor: #7a8290;
+  clear: both; /* depois de container com float (bootstrap) nao desenha por tras dele */
   box-sizing: border-box;
   width: 100%;
   margin: 20px 0 24px;
@@ -276,6 +277,33 @@ html.rl-sem-anuncios [id*="-Abp-"] { display: none !important; }
 .rl-troca-grade { display: grid; grid-template-columns: 1fr auto; gap: 4px 0; align-items: baseline; }
 .rl-troca-grade .v { padding-left: 16px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rl-troca-nota { margin-top: 10px; font-size: 13px; opacity: 0.75; }
+.rl-valor-item.rl-valor-sem.rl-raise { opacity: 1; }
+.rl-valor-item.rl-raise, .rl-valor-item.rl-raise * { color: #00a35f !important; font-weight: 600; }
+.rl-vc, .rl-ru { margin-top: 6px; }
+/* Rolimon's x RoUtility */
+.rl-ru-linha { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 8px; font-size: 14px; }
+.rl-ru-boa { color: #00a35f; }
+.rl-ru-justa { color: #c98a00; }
+.rl-ru-ruim { color: #d93838; }
+.rl-ru-discorda { padding: 1px 8px; border-radius: 999px; background: rgba(201, 138, 0, 0.16); color: #c98a00; font-size: 12px; font-weight: 700; }
+.rl-ru-credito { margin-left: auto; font-size: 12px; opacity: 0.7; color: inherit !important; text-decoration: underline; }
+.rl-troca-nota .rl-ru-credito { margin-left: 0; }
+.rl-ru-grade { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px 12px; align-items: baseline; font-size: 13px; }
+.rl-ru-cab { font-size: 12px; font-weight: 700; opacity: 0.6; text-align: right; }
+.rl-ru-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-ru-total { font-weight: 700; }
+/* Value do RoUtility no card e no total: selo "RU" roxo no lugar do raio. */
+.rl-ru-tag { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 4px; background: #7c4dff; color: #fff !important; font-size: 10px; font-weight: 800; line-height: 15px; vertical-align: 1px; }
+.rl-ru-item { margin-top: 1px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-ru-item.rl-ru-sem { opacity: 0.55; }
+.rl-vc-grade { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: baseline; font-size: 13px; }
+.rl-vc-lado { grid-column: 1 / -1; margin-top: 6px; font-size: 12px; font-weight: 700; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.04em; }
+.rl-vc-lado:first-child { margin-top: 0; }
+.rl-vc-nome { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rl-vc-mud { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-vc-sobe { color: #00a35f; }
+.rl-vc-cai { color: #d93838; }
+.rl-vc-quando { text-align: right; opacity: 0.6; white-space: nowrap; }
 .rl-troca-alerta { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(217, 56, 56, 0.12); color: #d93838; font-weight: 600; }
 
 /* --- Explorador de servidores ---------------------------------------------------- */
@@ -419,6 +447,7 @@ html.rl-sem-anuncios [id*="-Abp-"] { display: none !important; }
 }
 .rl-saldo-ganha { background: #00a35f; color: #fff; }
 .rl-saldo-perde { background: #d93838; color: #fff; }
+.rl-saldo-valores { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rl-troca-aviso { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(224, 123, 23, 0.14); color: #c46a10; font-weight: 600; }
 
 /* Indicador de RAP no item sem Value: pra onde o RAP vai com a proxima venda. */
@@ -548,3 +577,191 @@ html.rl-sem-serial .rl-serial { filter: blur(6px); user-select: none; }
 }
 .rl-m-fonte { color: var(--rl-m-suave); font-size: 13px; }
 .rl-m-mais dd a { color: inherit; }
+
+/* --- Tela de trocas redesenhada (/trades, html.rl-troca-compacta) ---------------- */
+/* Classe no <html> (trades-layout.js) e :has() nos containers: o React da Roblox
+   reescreve o className dos elementos dele e apagava classe posta neles.
+   Tela toda: sem o menu lateral, sem o limite de 1200px; lista estreita a
+   esquerda, os dois lados no meio e o veredito + botoes numa coluna a direita. */
+/* Menu lateral vira trilho de icones (64px) e abre inteiro com o mouse em cima. */
+html.rl-troca-compacta #left-navigation-container .left-nav { width: 64px !important; overflow: hidden; transition: width 0.15s ease, box-shadow 0.15s ease; }
+html.rl-troca-compacta #left-navigation-container .left-nav:hover { width: 289px !important; box-shadow: 8px 0 24px rgba(0, 0, 0, 0.45); }
+html.rl-troca-compacta #container-main,
+html.rl-troca-compacta #footer-container { margin-left: 64px !important; }
+html.rl-troca-compacta #content { max-width: none; width: auto; margin: 0; padding: 0 24px; }
+html.rl-troca-compacta .trades-react:has(> .trade-row-list) {
+  display: grid;
+  grid-template-columns: clamp(260px, 20vw, 340px) minmax(0, 1fr);
+  gap: 0 28px;
+  align-items: start;
+}
+html.rl-troca-compacta .trade-row-list,
+html.rl-troca-compacta .trades-list-detail { float: none; width: auto; padding: 0; }
+
+/* Lista: linhas baixas, rola sozinha. */
+html.rl-troca-compacta .trade-row-list { padding-top: 16px; }
+html.rl-troca-compacta .trades-header { margin-bottom: 8px; }
+html.rl-troca-compacta .trades-header h1 { font-size: 22px; margin: 0; }
+html.rl-troca-compacta .trade-filter-chips { margin-bottom: 8px; }
+html.rl-troca-compacta #trade-row-scroll-container { max-height: calc(100vh - 170px) !important; }
+html.rl-troca-compacta .trade-row-container { padding: 8px 10px !important; }
+html.rl-troca-compacta .trade-row-details { padding: 0 !important; }
+html.rl-troca-compacta .trade-row-details > div { min-height: 0; }
+html.rl-troca-compacta .trade-row .avatar-headshot-sm,
+html.rl-troca-compacta .trade-row .avatar-headshot-sm img { width: 36px !important; height: 36px !important; }
+html.rl-troca-compacta .trade-row .text-lead { font-size: 15px; }
+html.rl-troca-compacta .trade-row .text-date-hint { font-size: 12px; }
+
+/* Detalhe: [titulo + os dois lados] | [veredito + botoes]. */
+html.rl-troca-compacta .trades-list-detail { padding-top: 16px; }
+html.rl-troca-compacta .trades-list-detail > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  /* Linha dos itens e 1fr: quadro alto do veredito estica ela, nao o titulo. */
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-areas: "titulo veredito" "expira veredito" "ofertas veredito" "ofertas botoes";
+  gap: 0 24px;
+  align-items: start;
+}
+html.rl-troca-compacta .trades-list-detail > div > h2 { grid-area: titulo; margin: 0; font-size: 22px; line-height: 1.25; }
+html.rl-troca-compacta .trades-list-detail > div > .text-label { grid-area: expira; margin: 2px 0 12px; }
+html.rl-troca-compacta .trades-list-detail > div > div:has(> .trade-list-detail-offer) {
+  grid-area: ofertas;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 20px;
+  float: none;
+  width: 100%;
+  padding: 0;
+}
+html.rl-troca-compacta .trades-list-detail > div > .rl-troca-resumo { grid-area: veredito; }
+html.rl-troca-compacta .trades-list-detail > div > .trade-buttons { grid-area: botoes; display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+html.rl-troca-compacta .trades-list-detail > div > .trade-buttons > button { flex: 1 1 0; margin: 0 !important; }
+
+/* Os dois lados. A Roblox fixa 240px de altura no card: com card menor sobrava vao. */
+html.rl-troca-compacta .trade-list-detail-offer { min-width: 0; margin: 0; padding: 0; }
+html.rl-troca-compacta .trade-list-detail-offer + .trade-list-detail-offer { padding-left: 20px; border-left: var(--stroke-standard, 1px) solid rgba(127, 127, 127, 0.25); }
+html.rl-troca-compacta .trade-offer-divider { display: none; }
+html.rl-troca-compacta .trade-list-detail-offer-header { margin: 0 0 8px; font-size: 16px; line-height: 1.3; }
+html.rl-troca-compacta .trade-list-detail-offer .item-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+/* Card cresce com a tela: 104px no notebook, 124px no monitor largo (4 por lado numa linha). */
+html.rl-troca-compacta .trades-list-detail { --rl-card: clamp(104px, 6.5vw, 124px); }
+html.rl-troca-compacta .trade-list-detail-offer .trade-item-card,
+html.rl-troca-compacta .trade-list-detail-offer .trade-item-card .grid-item-container,
+html.rl-troca-compacta .trade-list-detail-offer .trade-item-card .item-card-container { width: var(--rl-card) !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; float: none; }
+html.rl-troca-compacta .trade-list-detail-offer .item-card-thumb-container { width: var(--rl-card) !important; height: var(--rl-card) !important; }
+html.rl-troca-compacta .trade-list-detail-offer .item-card-caption { padding-top: 4px; }
+html.rl-troca-compacta .trade-list-detail-offer .item-card-name { font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.rl-troca-compacta .trade-list-detail-offer .item-card-price { font-size: 13px !important; line-height: 1.35 !important; margin: 0 !important; }
+html.rl-troca-compacta .trade-list-detail-offer .robux-line { margin: 4px 0 0; font-size: 14px; }
+html.rl-troca-compacta .trade-list-detail-offer .robux-line:first-child { margin-top: 10px; }
+html.rl-troca-compacta .trade-list-detail-offer .robux-line .robux-line-value { font-size: 16px; }
+
+/* Veredito na coluna da direita: um embaixo do outro, o resto rola dentro. */
+html.rl-troca-compacta .trades-list-detail .rl-troca-resumo { display: block; margin: 0; padding: 14px 16px; }
+html.rl-troca-compacta .trades-list-detail .rl-v-dir { margin-top: 10px; max-height: calc(100vh - 420px); min-height: 60px; overflow-y: auto; padding-right: 4px; }
+html.rl-troca-compacta .trades-list-detail .rl-ru-linha { margin-top: 0; }
+html.rl-troca-compacta .trades-list-detail .rl-ru-credito { margin-left: 0; }
+html.rl-troca-compacta .trades-list-detail .rl-v-motivo { margin-top: 8px; padding: 6px 10px; font-size: 13px; }
+html.rl-troca-compacta .trades-list-detail .rl-v-detalhes { margin-top: 8px; }
+
+/* --- Tela de montar/enviar troca (/users/:id/trade), mesmo trilho e largura ------- */
+/* 3 colunas: seu inventario | inventario dele (cada um rola sozinho) | sua oferta,
+   seu pedido, veredito e o botao de enviar sempre visivel embaixo. */
+html.rl-troca-compacta .trades-react.trade-request-react,
+html.rl-troca-compacta .trade-request-window { width: 100%; max-width: none; }
+html.rl-troca-compacta .trade-request-window { padding-top: 10px; }
+html.rl-troca-compacta .trade-request-back { font-size: 13px; }
+html.rl-troca-compacta .trade-request-window > h1 { margin: 2px 0 6px; font-size: 22px; line-height: 1.25; }
+/* !important: a Roblox fixa 2 colunas com .trades-container .trade-request-react ... (mais forte). */
+html.rl-troca-compacta .trade-request-window-body {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 340px !important;
+  grid-template-rows: auto minmax(0, 1fr) auto !important;
+  gap: 0 20px;
+  height: calc(100vh - 140px);
+  min-height: 520px;
+}
+/* A Roblox poe grid-row: 2 no segundo de cada (seletor mais forte): posicao explicita. */
+html.rl-troca-compacta .trade-request-window-body > :nth-child(1) { grid-column: 1 !important; grid-row: 1 / span 2 !important; }
+html.rl-troca-compacta .trade-request-window-body > :nth-child(2) { grid-column: 3 !important; grid-row: 1 !important; }
+html.rl-troca-compacta .trade-request-window-body > :nth-child(3) { grid-column: 2 !important; grid-row: 1 / span 2 !important; }
+html.rl-troca-compacta .trade-request-window-body > :nth-child(4) { grid-column: 3 !important; grid-row: 2 / span 2 !important; overflow-y: auto; }
+/* Veredito: faixa embaixo dos dois inventarios (o troca.js poe o quadro no corpo). */
+html.rl-troca-compacta .trade-request-window-body > .rl-troca-resumo {
+  grid-column: 1 / 3 !important;
+  grid-row: 3 !important;
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  margin: 10px 0 0;
+  padding: 12px 16px;
+}
+html.rl-troca-compacta .trade-request-window-body > .rl-troca-resumo .rl-v-esq { flex: 0 0 210px; }
+html.rl-troca-compacta .trade-request-window-body > .rl-troca-resumo .rl-v-dir { flex: 1 1 auto; min-width: 0; max-height: 150px; overflow-y: auto; padding-right: 4px; }
+html.rl-troca-compacta .trade-request-window-body > .rl-troca-resumo .rl-v-numero { font-size: 36px; }
+html.rl-troca-compacta .trade-request-window-body > .rl-troca-resumo .rl-ru-linha { margin-top: 0; }
+html.rl-troca-compacta .trade-inventory-panel,
+html.rl-troca-compacta .inventory-panel-holder ~ .inventory-panel-holder .trade-inventory-panel { padding-top: 0 !important; border-top: 0 !important; }
+html.rl-troca-compacta .trade-request-window-offers { width: auto !important; padding: 8px 0 0 16px !important; }
+
+/* Inventarios: cabecalho fixo, cards rolando dentro. */
+html.rl-troca-compacta .inventory-panel-holder { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 0; border: 0; }
+html.rl-troca-compacta .trade-inventory-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; float: none; width: 100%; max-width: none !important; padding: 0; }
+html.rl-troca-compacta .trade-inventory-pager { margin-top: 12px !important; padding-bottom: 8px !important; }
+html.rl-troca-compacta .trade-inventory-panel > div:last-child { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+html.rl-troca-compacta .inventory-panel-header h2 { margin: 0; font-size: 16px; }
+html.rl-troca-compacta .inventory-filter-row { margin: 6px 0 8px; }
+html.rl-troca-compacta .trade-inventory-panel .item-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; overflow: visible; }
+html.rl-troca-compacta .trade-inventory-panel { --rl-card: clamp(100px, 6.2vw, 120px); }
+html.rl-troca-compacta .trade-inventory-panel .trade-item-card,
+html.rl-troca-compacta .trade-inventory-panel .trade-item-card .grid-item-container,
+html.rl-troca-compacta .trade-inventory-panel .trade-item-card .item-card-container { width: var(--rl-card) !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; float: none; }
+html.rl-troca-compacta .trade-inventory-panel .item-card-thumb-container { width: var(--rl-card) !important; height: var(--rl-card) !important; }
+html.rl-troca-compacta .trade-inventory-panel .item-card-caption { padding-top: 4px; }
+html.rl-troca-compacta .trade-inventory-panel .item-card-name { font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.rl-troca-compacta .trade-inventory-panel .item-card-price { font-size: 13px !important; line-height: 1.35 !important; margin: 0 !important; }
+
+/* Oferta e pedido: os 4 espacos em 2 colunas, mais baixos. */
+html.rl-troca-compacta .trade-request-window-offers-parent { min-height: 0; padding: 0; }
+html.rl-troca-compacta .trade-request-window-offer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; align-items: start; }
+html.rl-troca-compacta .trade-request-window-offer > * { min-width: 0; }
+html.rl-troca-compacta .trade-request-window-offer > :not(div[title]):not(.trade-request-item) { grid-column: 1 / -1; }
+html.rl-troca-compacta .trade-request-window-offer > h2 { margin: 0 0 2px; font-size: 16px; }
+html.rl-troca-compacta .trade-request-window-offer .trade-request-item { height: 56px; min-height: 0; margin: 0 !important; padding: 7px 8px !important; overflow: hidden; }
+html.rl-troca-compacta .trade-request-window-offer .trade-request-item .thumbnail-2d-container,
+html.rl-troca-compacta .trade-request-window-offer .trade-request-item .thumbnail-2d-container img { width: 40px !important; height: 40px !important; margin-right: 8px !important; }
+html.rl-troca-compacta .trade-request-window-offer .trade-request-item .item-name { font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.rl-troca-compacta .trade-request-window-offer .trade-request-item .item-value { font-size: 12px; }
+html.rl-troca-compacta .trade-request-window-offer .robux-input-group { margin-top: 4px; }
+html.rl-troca-compacta .trade-request-window-offer .robux-line { margin: 0 !important; padding: 3px 0 !important; font-size: 14px; }
+html.rl-troca-compacta .trade-request-window-offer .robux-line .robux-line-value { font-size: 15px !important; }
+/* Enviar sempre a vista, acima da barra de chat da Roblox (fixa no canto, ~48px). */
+html.rl-troca-compacta .trade-request-window-body > :nth-child(4) { padding-bottom: 56px; }
+html.rl-troca-compacta .trade-request-window-offers > button { position: sticky; bottom: 52px; z-index: 2; width: 100%; margin: 8px 0 0 !important; box-shadow: 0 0 0 6px var(--color-surface-0, #121215); }
+
+/* Aviso da troca montada pela pagina Ofertas (preencher-troca.js). */
+.rl-aviso-troca {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  z-index: 10000;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(560px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  padding: 12px 14px 12px 18px;
+  border-radius: 14px;
+  background: #eef0ff;
+  color: #12142b;
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.6);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.rl-aviso-troca button { flex: none; border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; opacity: 0.6; }
+.rl-aviso-troca button:hover { opacity: 1; }
+
+/* Painel Mercado quando a fonte nao respondeu: uma linha quieta, sem piscar. */
+.rl-mercado.rl-m-falhou { margin: 12px 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13px; opacity: 0.6; }

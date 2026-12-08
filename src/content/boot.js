@@ -1,9 +1,12 @@
 // A Roblox e uma SPA e carrega metade da pagina depois. Em vez de rodar uma
 // vez, observo o DOM e re-rodo as features: cada mount e idempotente (guardado
 // por RL.once), entao rodar de novo e barato e pega o conteudo que chegou.
-let pendente = null;
+let pendente = null, observador = null;
 
 function rodar() {
+  // Extensao recarregada: esta copia ficou orfa (chrome.* nao responde mais).
+  // Para de observar em vez de encher a lista de erros da extensao.
+  if (!chrome.runtime?.id) return observador?.disconnect();
   for (const f of RL.features) {
     if (!RL.on(f.id) || !f.test()) continue;
     Promise.resolve()
@@ -21,7 +24,8 @@ chrome.storage.local.get({ features: {}, tema: "nenhum", temaCor: "#1a1030" }).t
   RL.flags = o.features;
   aplicarTema(o.tema, o.temaCor);
   rodar();
-  new MutationObserver(agendar).observe(document.body, {
+  observador = new MutationObserver(agendar);
+  observador.observe(document.body, {
     childList: true,
     subtree: true,
   });

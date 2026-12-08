@@ -100,6 +100,9 @@ async function config() {
 }
 
 $("config").onclick = () => chrome.runtime.openOptionsPage();
+// Caminho que nunca fica desconectado: o botao da barra lateral da Roblox
+// depende do content script, que fica orfao quando a extensao recarrega.
+$("ofertas").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL("src/ofertas/ofertas.html") }).then(() => window.close());
 
 $("checar").onclick = async () => {
   $("checar").textContent = "...";

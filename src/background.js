@@ -552,13 +552,17 @@ chrome.notifications.onClicked.addListener((id) => {
 });
 
 // ---------------------------------------------- anuncio no Rolimon's ----
-// O usuario monta o anuncio nas configuracoes e a extensao reposta sozinha.
-// 25 min, nao 15: o cooldown e 15, mas o limite e 60 anuncios em 24h; de 15
-// em 15 o limite trava depois de 15h. De 25 em 25 da 57 por dia e nunca trava.
-const ANUNCIO_MIN = 25;
-const ANUNCIO_MAX_DIA = 60;
+// O usuario monta o anuncio nas configuracoes (ou liga "maiores": a extensao
+// pega os 4 itens de maior Value fora de trade hold e pede Any) e ela reposta
+// sozinha sempre que o Rolimon's deixa. O alarme bate de minuto em minuto e so
+// posta passado o cooldown de 15 min. Sem conta de espalhar pelo dia (pedido
+// dele, 17/11/2026): o limite diario e do Rolimon's, e quando estoura o
+// createad volta 14 e a extensao so espera pra tentar de novo.
+const ANUNCIO_COOLDOWN = 15 * MIN;
+// Espera depois de erro que resolve sozinho. 7105 = cooldown, 14 = limite do dia.
+const ESPERA_ANUNCIO = { 7105: 2 * MIN, 14: 30 * MIN };
 const TAGS_ANUNCIO = ["any", "demand", "rares", "robux", "upgrade", "downgrade", "rap", "wishlist", "projecteds", "adds"];
-const ANUNCIO_PADRAO = { oferta: [], pedido: [], tags: [], robux: 0, auto: false };
+const ANUNCIO_PADRAO = { oferta: [], pedido: [], tags: [], robux: 0, auto: false, maiores: false };
 
 // Codigos da propria pagina deles (tradeadcatalog.js). "para" = nao adianta
 // repetir, desliga o automatico e avisa.
@@ -568,7 +572,7 @@ const ERROS_ANUNCIO = {
   5: ["Verificação do Rolimon's expirou. Saia e verifique de novo em rolimons.com.", true],
   9: ["O Rolimon's não conseguiu criar o anúncio agora.", false],
   10: ["O Rolimon's não conseguiu criar o anúncio agora.", false],
-  14: ["Limite de 60 anúncios em 24h atingido.", false],
+  14: ["Limite de anúncios do dia no Rolimon's atingido. Tenta de novo sozinho.", false],
   7100: ["Tem um item inválido no anúncio.", true],
   7101: ["Conta da Roblox banida ou desativada.", true],
   7102: ["O Rolimon's desativou seus anúncios (costuma ser por spam de anúncio ruim).", true],
@@ -641,16 +645,50 @@ async function registrarAnuncio(patch) {
 
 async function agendarAnuncio(ligar) {
   await chrome.alarms.clear("anuncio");
-  if (ligar) chrome.alarms.create("anuncio", { delayInMinutes: ANUNCIO_MIN, periodInMinutes: ANUNCIO_MIN });
-  const al = ligar ? await chrome.alarms.get("anuncio") : null;
-  return registrarAnuncio({ proximo: al?.scheduledTime || null });
+  if (ligar) chrome.alarms.create("anuncio", { periodInMinutes: 1 });
 }
 
 // Alarme some quando a extensao atualiza/recarrega e pode sumir ao reabrir o
-// navegador. Recria se o automatico estiver ligado, sem resetar um que existe.
+// navegador. Recria se o automatico estiver ligado (ou se e o de 25 min antigo).
 async function garantirAlarmeAnuncio() {
   const { anuncio } = await ler({ anuncio: ANUNCIO_PADRAO });
-  if (anuncio.auto && !(await chrome.alarms.get("anuncio"))) await agendarAnuncio(true);
+  if (anuncio.auto && (await chrome.alarms.get("anuncio"))?.periodInMinutes !== 1) await agendarAnuncio(true);
+}
+
+// Quando da pra postar de novo: cooldown desde o ultimo, ou a espera de um erro.
+const proximoAnuncio = (log) => Math.max((log.ultimo || 0) + ANUNCIO_COOLDOWN, log.tentarEm || 0);
+
+let postandoAnuncio = false; // o alarme de 1 min nao atropela uma tentativa lenta
+async function tentarAnuncio() {
+  const { anuncio, anuncioLog } = await ler({ anuncio: ANUNCIO_PADRAO, anuncioLog: {} });
+  if (!anuncio.auto || postandoAnuncio || Date.now() < proximoAnuncio(anuncioLog)) return;
+  postandoAnuncio = true;
+  try {
+    await postarAnuncio(true);
+  } finally {
+    postandoAnuncio = false;
+  }
+}
+
+// Modo "maiores": os 4 itens de maior Value que o Rolimon's ve no inventario
+// (o createad confere la) e que tem copia fora de trade hold na Roblox. So
+// asset: rosto que virou pacote tem id diferente nos dois lados.
+async function maioresSemHold(tem, base) {
+  const eu = await meuId();
+  const livres = new Set();
+  let cursor = "";
+  for (let p = 0; p < 10; p++) {
+    const r = await api.trocaveis(eu, { cursor });
+    for (const it of r.items || [])
+      for (const c of it.instances || []) if (c.itemTarget?.itemType === "Asset" && !c.isOnHold) livres.add(String(c.itemTarget.targetId));
+    cursor = r.nextPageCursor;
+    if (!cursor) break;
+  }
+  const v = (id) => (base.items[id][3] > 0 ? base.items[id][3] : base.items[id][2]);
+  return Object.keys(tem)
+    .filter((id) => tem[id]?.length && livres.has(id) && base.items?.[id])
+    .sort((a, b) => v(b) - v(a))
+    .slice(0, 4);
 }
 
 async function pararAnuncio(motivo) {
@@ -668,8 +706,8 @@ async function pararAnuncio(motivo) {
 
 async function postarAnuncio(automatico = false) {
   const { anuncio } = await ler({ anuncio: ANUNCIO_PADRAO });
-  const falha = async (msg, para) => {
-    await registrarAnuncio({ erro: msg, erroEm: Date.now() });
+  const falha = async (msg, para, code) => {
+    await registrarAnuncio({ erro: msg, erroEm: Date.now(), tentarEm: Date.now() + (ESPERA_ANUNCIO[code] || 5 * MIN) });
     if (automatico && para) await pararAnuncio(msg);
     throw new Error(msg);
   };
@@ -677,35 +715,41 @@ async function postarAnuncio(automatico = false) {
   const conta = await contaRolimons();
   if (!conta) return falha(ERROS_ANUNCIO[4][0], true);
   const base = await cached("rolimons3", 6 * HORA, () => api.rolimons());
-  const problema = problemaDoAnuncio(anuncio, base);
-  if (problema) return falha(problema, true);
+  if (!anuncio.maiores) {
+    const problema = problemaDoAnuncio(anuncio, base);
+    if (problema) return falha(problema, true);
+  }
 
-  // Janela de 24h: nao passa de 60 nem se o usuario clicar "Postar agora".
-  const { anuncioLog } = await ler({ anuncioLog: {} });
-  const dia = (anuncioLog.enviados || []).filter((t) => Date.now() - t < 24 * HORA);
-  if (dia.length >= ANUNCIO_MAX_DIA) return falha(ERROS_ANUNCIO[14][0], false);
-
-  // Reescaneia e confere a oferta antes: item trocado/vendido nao vira erro 7104 a cada 25 min.
+  // Reescaneia antes (sem isso o createad volta 7107) e confere a oferta:
+  // item trocado/vendido nao vira erro 7104 a cada tentativa.
   const inv = await api.roliInventario(conta.id);
   const tem = inv.playerAssets || {};
-  const sumiu = anuncio.oferta.find((id) => !tem[id]?.length);
-  if (sumiu) return falha(`${base.items?.[sumiu]?.[0] || sumiu} não está mais no seu inventário.`, true);
+  let a = anuncio;
+  if (anuncio.maiores) {
+    const oferta = await maioresSemHold(tem, base);
+    if (!oferta.length) return falha("Nenhum item seu está fora de trade hold agora.", false);
+    a = { oferta, pedido: [], tags: ["any"], robux: 0 };
+  } else {
+    const sumiu = anuncio.oferta.find((id) => !tem[id]?.length);
+    if (sumiu) return falha(`${base.items?.[sumiu]?.[0] || sumiu} não está mais no seu inventário.`, true);
+  }
 
   await cookieRolimons();
   try {
     await api.criarAnuncio({
       player_id: conta.id,
-      offer_item_ids: anuncio.oferta.map(Number),
-      request_item_ids: anuncio.pedido.map(Number),
-      request_tags: anuncio.tags,
-      ...(anuncio.robux > 0 ? { offer_robux: anuncio.robux } : {}),
+      offer_item_ids: a.oferta.map(Number),
+      request_item_ids: a.pedido.map(Number),
+      request_tags: a.tags,
+      ...(a.robux > 0 ? { offer_robux: a.robux } : {}),
     });
   } catch (e) {
     const [msg, para] = ERROS_ANUNCIO[e.code] || [e.message, false];
-    return falha(msg, para);
+    return falha(msg, para, e.code);
   }
-  const al = await chrome.alarms.get("anuncio");
-  return registrarAnuncio({ ultimo: Date.now(), enviados: [...dia, Date.now()], erro: null, proximo: al?.scheduledTime || null });
+  const { anuncioLog } = await ler({ anuncioLog: {} });
+  const dia = (anuncioLog.enviados || []).filter((t) => Date.now() - t < 24 * HORA);
+  return registrarAnuncio({ ultimo: Date.now(), enviados: [...dia, Date.now()], ultimaOferta: a.oferta, erro: null, tentarEm: 0 });
 }
 
 // Itens que da pra oferecer: o inventario que o Rolimon's enxerga (o mesmo que
@@ -946,6 +990,55 @@ function avaliarAnuncio(ad, eu, meus, base) {
   };
 }
 
+// --- mesmos anuncios no RoUtility -------------------------------------------
+// A API deles busca por item: anuncios que pedem cada item seu (side=looking).
+// Uma chamada por item, entao so os 40 de maior Value e no maximo a cada 10
+// min (limite deles ~120/min por IP, e pedem pra cachear). O id leva "ru:" pra
+// nao bater com os do Rolimon's. Conta pelo Value do Rolimon's, igual aos
+// outros; item que o Rolimon's nao tem entra com o Value que o anuncio traz.
+const RU_ITENS = 40;
+const RU_INTERVALO = 10 * MIN;
+
+function avaliarAnuncioRU(ad, eu, meus, base) {
+  const uid = Number(ad.roblox_id);
+  if (!uid || uid === eu) return null; // sem conta da Roblox nao da pra abrir troca
+  const itens = (l) => (l || []).filter((x) => x.type !== "tag" && x.asset_id);
+  const pedidos = itens(ad.looking_for).map((x) => String(x.asset_id));
+  const meusPedidos = pedidos.filter((i) => meus.has(i));
+  if (!meusPedidos.length) return null;
+  const v = (x) => {
+    const it = base.items?.[String(x.asset_id)];
+    return it ? (it[3] > 0 ? it[3] : it[2]) : x.value || x.rap || 0;
+  };
+  const dou = itens(ad.looking_for).reduce((s, x) => s + v(x), 0);
+  const robux = ad.offering_robux || 0;
+  const recebo = itens(ad.offering).reduce((s, x) => s + v(x), 0) + Math.floor(robux * (1 - TAXA_ROBUX));
+  return {
+    id: `ru:${ad.id}`, fonte: "ru", t: (ad.created_at || 0) * 1000, uid, nome: ad.roblox_username || ad.poster_name || String(uid),
+    oferta: itens(ad.offering).map((x) => String(x.asset_id)), robux,
+    pedido: pedidos, tags: (ad.looking_for || []).filter((x) => x.type === "tag").map((x) => x.tag),
+    tenhoTudo: meusPedidos.length === pedidos.length,
+    dou, recebo, pct: dou ? Math.round(((recebo - dou) / dou) * 1000) / 10 : 0,
+  };
+}
+
+async function anunciosRoutility(meusArr, base, completo) {
+  const { pedemRUEm = 0 } = await ler({ pedemRUEm: 0 });
+  if (!completo && Date.now() - pedemRUEm < RU_INTERVALO) return [];
+  await gravar({ pedemRUEm: Date.now() });
+  const v = (id) => (base.items?.[id] ? (base.items[id][3] > 0 ? base.items[id][3] : base.items[id][2]) : 0);
+  const alvo = [...meusArr].sort((a, b) => v(b) - v(a)).slice(0, RU_ITENS);
+  const vistos = new Map();
+  for (const id of alvo) {
+    try {
+      for (const ad of (await api.anunciosRoutility(id)).ads || []) vistos.set(ad.id, ad);
+    } catch (e) {
+      if (e.status === 429) break; // passou do limite deles: para e tenta na proxima rodada
+    }
+  }
+  return [...vistos.values()];
+}
+
 async function coletarAnuncios(completo = false) {
   if (!(await ligado("pedemMeus"))) return null;
   const [eu, base, meusArr, ads] = await Promise.all([
@@ -955,12 +1048,18 @@ async function coletarAnuncios(completo = false) {
     completo ? api.anunciosPagina() : api.anunciosRecentes(),
   ]);
   const meus = new Set(meusArr);
+  const adsRU = await anunciosRoutility(meusArr, base, completo).catch(() => []);
   const { pedemMeus, pedem } = await ler({ pedemMeus: {}, pedem: PEDEM_PADRAO });
   const cfg = { ...PEDEM_PADRAO, ...pedem };
   const novos = [];
   for (const ad of ads) {
     if (pedemMeus[ad[0]]) continue;
     const a = avaliarAnuncio(ad, eu, meus, base);
+    if (a) (pedemMeus[a.id] = a), novos.push(a);
+  }
+  for (const ad of adsRU) {
+    if (pedemMeus[`ru:${ad.id}`]) continue;
+    const a = avaliarAnuncioRU(ad, eu, meus, base);
     if (a) (pedemMeus[a.id] = a), novos.push(a);
   }
   const ids = Object.keys(pedemMeus).filter((k) => Date.now() - pedemMeus[k].t < 24 * HORA).sort((x, y) => pedemMeus[y].t - pedemMeus[x].t);
@@ -976,7 +1075,7 @@ async function coletarAnuncios(completo = false) {
         iconUrl: chrome.runtime.getURL("icons/128.png"),
         title: `${a.nome} quer ${a.pedido.map(nomeItem).join(" + ")}`,
         message: `Oferece ${a.recebo.toLocaleString("pt-BR")} de Value por ${a.dou.toLocaleString("pt-BR")} (+${a.pct.toLocaleString("pt-BR")}%)`,
-        contextMessage: "Anúncio no Rolimon's · clique pra abrir a troca",
+        contextMessage: `Anúncio no ${a.fonte === "ru" ? "RoUtility" : "Rolimon's"} · clique pra abrir a troca`,
         priority: 1,
       });
     }
@@ -1002,10 +1101,12 @@ async function analiseItem({ id, pacote = false }) {
     const soma = (l) => l.reduce((s, p) => s + p.vendas, 0);
     const ult30 = entre(30, 0), ant30 = entre(60, 30);
 
-    // RAP de 30 dias atras (historico de 30 em 30 min).
+    // RAP de 7 e 30 dias atras (historico de 30 em 30 min).
     const h = pg.historico || { timestamp: [], rap: [] };
-    let rap30 = null;
-    for (let i = h.timestamp.length - 1; i >= 0; i--) if (h.timestamp[i] <= agora - 30 * 86400) { rap30 = h.rap[i]; break; }
+    const rapHa = (dias) => {
+      for (let i = h.timestamp.length - 1; i >= 0; i--) if (h.timestamp[i] <= agora - dias * 86400) return h.rap[i];
+      return null;
+    };
 
     const don = pg.donos || { timestamps: [], owners: [] };
     let donos30 = null;
@@ -1017,7 +1118,8 @@ async function analiseItem({ id, pacote = false }) {
       vendasDia: ult30.length ? soma(ult30) / 30 : null,
       vendasDiaAnt: ant30.length ? soma(ant30) / 30 : null,
       rap: d.rap ?? null,
-      rap30,
+      rap7: rapHa(7),
+      rap30: rapHa(30),
       melhor: d.best_price ?? null,
       vendedores: d.num_sellers ?? null,
       donos: d.owners ?? null,
@@ -1033,6 +1135,53 @@ async function analiseItem({ id, pacote = false }) {
       serie: pontos.filter((p) => p.t / 1000 > agora - 90 * 86400),
     };
   });
+}
+
+
+// ------------------------------------------------------------- RoUtility ----
+// Segunda opiniao de Value pra calculadora de troca. Compacto, 1h de cache
+// (pedido deles: cachear). id -> [value, rap, demanda, tendencia, usd, projetado]
+async function baseRoutility() {
+  return cached("routility", 1 * HORA, async () => {
+    const r = await api.routility();
+    const out = {};
+    for (const it of r.items || []) out[it.id] = [it.value || 0, it.rap || 0, it.demand || null, it.trend || null, it.usd ?? null, !!it.projected];
+    return Object.keys(out).length ? out : null; // vazio nao vira cache
+  });
+}
+
+// ------------------------------------------------ value changes da troca ----
+// Indice das 3 ultimas mudancas de Value de cada item, da pagina /valuechanges
+// (uma chamada cobre todos os itens; a pagina tem ~2,7 MB, o indice ~200 KB).
+// Chave "rolimons..." pra entrar no Limpar cache.
+async function indiceValueChanges() {
+  return cached("rolimonsVC", 1 * HORA, async () => {
+    const out = {};
+    for (const [t, id, tipo, campo, de, para] of await api.valueChanges()) {
+      if (campo !== 1) continue;
+      const k = (tipo === 2 ? "b" : "a") + id;
+      if ((out[k] ||= []).length < 3) out[k].push([t * 1000, de, para]);
+    }
+    return out;
+  });
+}
+
+// itens: [{ id, pacote, rapBased }] -> { a123: { mud: [[t, de, para]], rap, rap7, rap30 } }
+// Item RAP based nao tem mudanca de Value: vai o RAP de 7 e 30 dias, da
+// pagina do item (analiseItem, 30 min de cache).
+async function mudancasValue(itens = []) {
+  const indice = await indiceValueChanges().catch(() => ({}));
+  const out = {};
+  await Promise.all(
+    itens.map(async (i) => {
+      const k = (i.pacote ? "b" : "a") + i.id;
+      out[k] = { mud: indice[k] || [] };
+      if (!i.rapBased) return;
+      const a = await analiseItem({ id: i.id, pacote: i.pacote }).catch(() => null);
+      Object.assign(out[k], { rap: a?.rap ?? null, rap7: a?.rap7 ?? null, rap30: a?.rap30 ?? null });
+    })
+  );
+  return out;
 }
 
 
@@ -1184,7 +1333,7 @@ const handlers = {
   limparCache: async () => {
     const tudo = await ler(null);
     const chaves = Object.keys(tudo).filter((k) =>
-      /^(rolimons|me$|inv:|region:|emb:|amg:|votos:|rev:|ana:|norm:|rank:)/.test(k)
+      /^(rolimons|routility|me$|inv:|region:|emb:|amg:|votos:|rev:|ana:|norm:|rank:)/.test(k)
     );
     await chrome.storage.local.remove(chaves);
     return chaves.length;
@@ -1210,6 +1359,8 @@ const handlers = {
 
   // RAP diario pro card de info do item: so os ultimos 90 pontos.
   analiseItem: (o) => analiseItem(o),
+  mudancasValue: ({ itens }) => mudancasValue(itens),
+  routility: () => baseRoutility(),
   analiseNormal: (o) => analiseNormal(o),
   // Grafico do card de info: preco medio de venda dos ultimos 90 dias.
   revenda: async ({ assetId, pacote }) => (await analiseItem({ id: assetId, pacote })).serie.map((p) => p.preco).filter((x) => x > 0),
@@ -1295,13 +1446,17 @@ const handlers = {
   enviarUma: (o) => enviarUma(o),
 
   anuncio: async () => {
-    const [o, conta, al] = await Promise.all([
-      ler({ anuncio: ANUNCIO_PADRAO, anuncioLog: {} }),
-      contaRolimons(),
-      chrome.alarms.get("anuncio"),
-    ]);
+    const [o, conta] = await Promise.all([ler({ anuncio: ANUNCIO_PADRAO, anuncioLog: {} }), contaRolimons()]);
     const hoje = (o.anuncioLog.enviados || []).filter((t) => Date.now() - t < 24 * HORA).length;
-    return { ...o, conta, hoje, max: ANUNCIO_MAX_DIA, minutos: ANUNCIO_MIN, tags: TAGS_ANUNCIO, proximo: al?.scheduledTime || null };
+    const proximo = o.anuncio.auto ? Math.max(Date.now(), proximoAnuncio(o.anuncioLog)) : null;
+    return { ...o, anuncio: { ...ANUNCIO_PADRAO, ...o.anuncio }, conta, hoje, minutos: ANUNCIO_COOLDOWN / MIN, tags: TAGS_ANUNCIO, proximo };
+  },
+  // Previa do modo "maiores" nas configuracoes: o que sairia agora.
+  maioresAnuncio: async () => {
+    const conta = await contaRolimons();
+    if (!conta) return [];
+    const [inv, base] = await Promise.all([api.roliInventario(conta.id), cached("rolimons3", 6 * HORA, () => api.rolimons())]);
+    return maioresSemHold(inv.playerAssets || {}, base);
   },
   salvarAnuncio: async ({ anuncio }) => {
     const { anuncio: antes } = await ler({ anuncio: ANUNCIO_PADRAO });
@@ -1311,7 +1466,7 @@ const handlers = {
     // Erro que nao adianta repetir (sem verificacao, sem Premium) ja desliga aqui.
     if (novo.auto && !antes.auto) {
       await agendarAnuncio(true);
-      await postarAnuncio(true).catch(() => {});
+      await tentarAnuncio().catch(() => {});
     } else if (!novo.auto && antes.auto) await agendarAnuncio(false);
     return novo;
   },
@@ -1361,6 +1516,25 @@ async function regraGamejoin() {
 }
 regraGamejoin();
 
+// A API do RoUtility pede um User-Agent que diga quem chama. Mantem o do
+// navegador (a frente deles e Cloudflare) e acrescenta o nome da extensao.
+chrome.declarativeNetRequest
+  .updateSessionRules({
+    removeRuleIds: [3],
+    addRules: [
+      {
+        id: 3,
+        priority: 1,
+        action: {
+          type: "modifyHeaders",
+          requestHeaders: [{ header: "User-Agent", operation: "set", value: `${navigator.userAgent} RoLivre/${chrome.runtime.getManifest().version}` }],
+        },
+        condition: { urlFilter: "||routility.io/api/", tabIds: [chrome.tabs.TAB_ID_NONE] },
+      },
+    ],
+  })
+  .catch(() => {});
+
 // --------------------------------------------------------------- alarmes ----
 chrome.runtime.onInstalled.addListener(() => {
   chrome.alarms.create("tick", { periodInMinutes: 1 });
@@ -1393,7 +1567,7 @@ chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name === "enviadas") return protegerEnviadas().catch(() => {});
   if (a.name === "pedem") return coletarAnuncios(false).catch(() => {});
   if (a.name === "historico") return ligado("historicoTrocas").then((on) => on && atualizarHistorico()).catch(() => {});
-  if (a.name === "anuncio") return postarAnuncio(true).catch(() => {});
+  if (a.name === "anuncio") return tentarAnuncio().catch(() => {});
   if (a.name !== "tick") return;
 
   // A Roblox nao expoe "horas jogadas". O jeito honesto: perguntar de minuto

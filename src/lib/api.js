@@ -85,6 +85,19 @@ export const api = {
     return { items: v2.items || {}, bundles: v3.bundles || {}, migrados };
   },
 
+  // --- RoUtility (routility.io) ---------------------------------------------
+  // Concorrente do Rolimon's com API publica sem chave (routility.io/api/docs).
+  // Regras deles: "Data from RoUtility" com link visivel onde o dado aparece,
+  // ~120 chamadas/min por IP, cachear. Sem page/limit vem o catalogo inteiro
+  // (~2 MB): { items: [{ id, name, rap, value, acr, usd, priceBasis, demand,
+  // trend, projected, hyped, thumb }], count }. So asset: pacote nao tem.
+  routility: () => req("https://routility.io/api/public/items", { auth: false }),
+  // Anuncios ativos que PEDEM um item (side=looking), mais novos primeiro, 24
+  // por pagina: { ads: [{ id, offering: [{ asset_id, name, value, rap }],
+  // looking_for: [{ type: "tag", tag } | item com asset_id], offering_robux,
+  // roblox_id, roblox_username, poster_name, created_at (s) }] }
+  anunciosRoutility: (itemId) => req(`https://routility.io/api/ads?item_id=${itemId}&side=looking`, { auth: false }),
+
   // --- anuncio de troca no Rolimon's ----------------------------------------
   // Mesmas chamadas da pagina /tradeadcreate deles. A playerassets tambem
   // manda o Rolimon's escanear o inventario de novo: sem isso o anuncio volta
@@ -182,6 +195,18 @@ export const api = {
       donos: ler("ownership_data"),
       values: ler("value_changes"),
     };
+  },
+
+  // Pagina /valuechanges do Rolimon's: o historico inteiro de mudancas (desde
+  // 2018, ~56 mil linhas, mais nova primeiro) em `var value_changes`.
+  // Linha: [timestamp s, id, tipo (1 asset | 2 pacote), campo, de, para].
+  // Campo 1 = Value; de/para null = sem Value ("RAP based").
+  valueChanges: async () => {
+    const r = await fetch("https://www.rolimons.com/valuechanges", { credentials: "omit" });
+    if (!r.ok) throw new Error(`Rolimon's respondeu ${r.status}`);
+    const m = (await r.text()).match(/var value_changes\s*=\s*(\[[\s\S]*?\]);\s*<\/script>/);
+    if (!m) throw new Error("A página de Value Changes do Rolimon's mudou.");
+    return JSON.parse(m[1]);
   },
 
   // --- trocas ---------------------------------------------------------------

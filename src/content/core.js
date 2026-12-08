@@ -16,6 +16,8 @@ const RL = (window.RL = {
   // guarda 6h em cache.
   _rolimons: null,
   rolimons: () => (RL._rolimons ||= RL.call("values").catch((e) => ((RL._rolimons = null), Promise.reject(e)))),
+  // RoUtility (segunda opiniao de Value). Falhou: null, e tenta de novo depois.
+  routility: () => (RL._routility ||= RL.call("routility").catch(() => ((RL._routility = null), null))),
 
   // Demanda do Rolimon's (indice 5 da base; -1 = sem demanda atribuida).
   DEMANDA: ["Terrível", "Baixa", "Normal", "Alta", "Absurda"],
