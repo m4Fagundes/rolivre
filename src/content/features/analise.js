@@ -236,6 +236,10 @@ function painelNormal(a) {
         linha("Vendas", "a Roblox só mostra pro criador do item"))));
 }
 
+// Falha (ex.: a pagina do item no Rolimon's passou a pedir o desafio do
+// Cloudflare, 403 desde 05/12/2026) vira uma linha fixa no lugar do painel.
+// Antes o "carregando" sumia e o observer tentava de novo na hora: piscava
+// ~4x por segundo.
 RL.register({
   id: "analiseItem",
   test: () => !!RL.refDaUrl() && !!document.querySelector("#asset-resale-data-container, #item-info-container-frontend"),
@@ -258,9 +262,10 @@ RL.register({
       const painel = it ? painelMercado(a, ref, it[0]) : painelNormal(a);
       painel.dataset.rlItem = chave;
       espera.replaceWith(painel);
-    } catch (e) {
-      espera.remove();
-      throw e;
+    } catch (_) {
+      const aviso = RL.el("p", { class: "rl-mercado rl-m-falhou" }, "Mercado indisponível agora: o Rolimon's não respondeu.");
+      aviso.dataset.rlItem = chave; // mesma chave: o proximo mount ve e para
+      espera.replaceWith(aviso);
     }
   },
 });

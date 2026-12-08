@@ -14,7 +14,7 @@ const digitos = (t) => Number(String(t || "").replace(/\D/g, "")) || 0;
 // Demanda: RL.DEMANDA (core.js). -1 = "Not Assigned" (quase todo item sem
 // Value), e esse fica fora da media.
 
-function lerOferta(of, b) {
+function lerOferta(of, b, ru) {
   const itens = [];
   for (const card of of.querySelectorAll(ITEM)) {
     const ref = RL.refDoCard(card);
@@ -24,6 +24,10 @@ function lerOferta(of, b) {
     // Item fora do Rolimon's (limitado UGC novo): vale o RAP que a Roblox mostra.
     const rapTela = digitos(card.querySelector(".text-robux-tile, .item-value .text-robux")?.textContent);
     const rap = rl ? rl[2] : rapTela;
+    const value = rl && rl[3] > 0 ? rl[3] : rap;
+    // RoUtility so tem asset. Sem dado la, o item entra com o Value do
+    // Rolimon's na soma deles: nao inventa diferenca.
+    const r = !ref.pacote && ru?.[id];
     itens.push({
       id,
       pacote: ref.pacote,
@@ -32,7 +36,9 @@ function lerOferta(of, b) {
       rapBased: !(rl && rl[3] > 0),
       nome: rl?.[0] || card.querySelector(".item-card-name, .item-name")?.textContent.trim() || id,
       rap,
-      value: rl && rl[3] > 0 ? rl[3] : rap,
+      value,
+      ru: r ? (r[0] > 0 ? r[0] : r[1]) : null,
+      ruRap: !!r && !(r[0] > 0),
       projetado: rl?.[7] === 1,
       demanda: rl ? rl[5] : -1,
       tendencia: rl ? rl[6] : -1,
@@ -40,10 +46,11 @@ function lerOferta(of, b) {
     });
   }
   // Linhas de Robux nativas: [Robux depois da taxa]? + [Valor total]. A nossa nao conta.
-  const linhas = [...of.querySelectorAll(".robux-line:not(.rl-troca-linha)")];
+  const linhas = [...of.querySelectorAll(".robux-line:not(.rl-troca-linha):not(.rl-troca-linha-ru)")];
   const robux = linhas.length >= 2 ? digitos(linhas[0].querySelector(".robux-line-value")?.textContent) : 0;
   const soma = (k) => itens.reduce((s, i) => s + i[k], 0) + robux;
-  return { itens, robux, value: soma("value"), rap: soma("rap"), totalNativo: linhas.at(-1) };
+  const valueRU = itens.reduce((s, i) => s + (i.ru ?? i.value), 0) + robux;
+  return { itens, robux, value: soma("value"), rap: soma("rap"), valueRU, temRU: itens.some((i) => i.ru != null), totalNativo: linhas.at(-1) };
 }
 
 function linhaValue(of, lado) {
@@ -60,6 +67,25 @@ function linhaValue(of, lado) {
   l.querySelectorAll('[class*="icon-robux"]').forEach((i) => i.replaceWith(RL.el("span", { class: "rl-ico-valor", title: "Value do Rolimon's" })));
   if (rotulo) rotulo.textContent = "Value (Rolimon's)";
   if (valor) valor.textContent = RL.num(lado.value);
+}
+
+// "Value (RoUtility)" logo abaixo da nossa linha do Rolimon's, mesma fonte.
+// Sem dado do RoUtility nos dois lados, nao aparece.
+function linhaValueRU(of, lado, mostrar) {
+  let l = of.querySelector(".rl-troca-linha-ru");
+  if (!mostrar) return l?.remove();
+  const base = of.querySelector(".rl-troca-linha");
+  if (!base) return;
+  if (!l) {
+    l = base.cloneNode(true);
+    l.classList.replace("rl-troca-linha", "rl-troca-linha-ru");
+    l.querySelectorAll(".rl-ico-valor").forEach((i) => i.replaceWith(RL.el("span", { class: "rl-ru-tag", title: "Value do RoUtility" }, "RU")));
+    base.after(l);
+  }
+  const [rotulo] = l.children;
+  if (rotulo) rotulo.textContent = "Value (RoUtility)";
+  const valor = l.querySelector(".robux-line-value");
+  if (valor) valor.textContent = RL.num(lado.valueRU);
 }
 
 // Media ponderada pelo Value: o item caro e o que decide se o lado gira facil.
@@ -116,6 +142,21 @@ function rapNosCards(of, lado) {
   }
 }
 
+// --- Raise de item RAP based ---------------------------------------------------
+// Tabela "RAP Requirements" do Rolimon's (rolimons.com/raprequirements): o RAP
+// que sustenta cada degrau de Value. Eles marcam a tabela como obsoleta, mas e
+// a referencia que o pessoal usa. No item sem Value, a linha de Value (que so
+// repetiria o RAP) mostra o proximo degrau acima do RAP de agora; acima de
+// 50.000 a tabela acaba.
+const RAP_REQUISITOS = [
+  [2_700, 3_000], [3_150, 3_500], [3_600, 4_000], [4_050, 4_500], [4_500, 5_000], [5_400, 6_000],
+  [6_300, 7_000], [7_200, 8_000], [8_100, 9_000], [9_000, 10_000], [9_900, 11_000], [10_800, 12_000],
+  [11_700, 13_000], [12_600, 14_000], [13_500, 15_000], [14_400, 16_000], [16_200, 18_000], [18_000, 20_000],
+  [19_800, 22_000], [21_600, 24_000], [23_400, 26_000], [25_200, 28_000], [27_000, 30_000], [29_000, 32_000],
+  [32_000, 35_000], [35_000, 38_000], [37_000, 40_000], [40_000, 42_000], [43_000, 45_000], [46_000, 48_000],
+  [50_000, 50_000],
+];
+
 // Linha "raio + Value" embaixo do preco de cada item, como no RoPro. Clona a
 // linha de preco nativa (mesma fonte) e troca icone e numero. Item sem Value
 // mostra o RAP apagado.
@@ -135,7 +176,35 @@ function valorNosCards(of, b) {
     linha.classList.toggle("rl-valor-sem", !temValue);
     linha.title = temValue ? "Value do Rolimon's" : "Sem Value no Rolimon's: mostrando o RAP";
     linha.replaceChildren(RL.el("span", { class: "rl-ico-valor" }), RL.el("span", { class: "rl-valor-num" }, it ? RL.num(temValue ? it[3] : it[2]) : "—"));
+    // Item sem Value: o RAP ja esta na linha de preco, entao aqui vai o raise.
+    const rap = digitos(card.querySelector(".text-robux-tile, .item-value .text-robux")?.textContent) || it?.[2];
+    const prox = !temValue && rap ? RAP_REQUISITOS.find(([r]) => r > rap) : null;
+    if (prox) {
+      linha.classList.add("rl-raise");
+      linha.title = `Com RAP ${RL.num(prox[0])} o item sustenta Value ${RL.num(prox[1])} (tabela RAP Requirements do Rolimon's). RAP agora: ${RL.num(rap)}, faltam ${RL.num(prox[0] - rap)} (${pct(rap, prox[0])}).`;
+      linha.replaceChildren(RL.el("span", { class: "rl-valor-num" }, `Raise: ${RL.num(prox[0])}`));
+    }
     preco.after(linha);
+  }
+}
+
+// Linha "RU" embaixo do Value do Rolimon's em cada item: o Value do RoUtility
+// (ou o RAP deles, apagado, se o item nao tem Value la). Pacote o RoUtility nao tem.
+function ruNosCards(of, ru) {
+  if (!ru) return;
+  for (const card of of.querySelectorAll(ITEM)) {
+    const ref = RL.refDoCard(card);
+    const depois = card.querySelector(".rl-valor-item") || card.querySelector(".item-card-price");
+    if (!ref || !depois) continue;
+    const chave = RL.chaveRef(ref);
+    if (card.dataset.rlRu === chave && (ref.pacote || card.querySelector(".rl-ru-item"))) continue;
+    card.dataset.rlRu = chave;
+    card.querySelectorAll(".rl-ru-item").forEach((n) => n.remove());
+    const r = !ref.pacote && ru[ref.id];
+    if (!r) continue;
+    const tem = r[0] > 0;
+    depois.after(RL.el("div", { class: "rl-ru-item" + (tem ? "" : " rl-ru-sem"), title: tem ? "Value do RoUtility" : "Sem Value no RoUtility: RAP deles" },
+      RL.el("span", { class: "rl-ru-tag" }, "RU"), RL.num(tem ? r[0] : r[1])));
   }
 }
 
@@ -174,8 +243,118 @@ const VEREDITO = {
   justa: "Troca justa",
   ruim: "Troca ruim",
 };
-let detalhesAbertos = false;
-chrome.storage.local.get({ calcDetalhes: false }).then((o) => (detalhesAbertos = o.calcDetalhes));
+let detalhesAbertos = false, vcAberto = false, ruAberto = false;
+chrome.storage.local
+  .get({ calcDetalhes: false, calcVC: false, calcRU: false })
+  .then((o) => ((detalhesAbertos = o.calcDetalhes), (vcAberto = o.calcVC), (ruAberto = o.calcRU)));
+
+// <details> que lembra se ficou aberto (chave no storage + variavel acima).
+function sanfona(cls, titulo, aberto, chave, aoMudar, ...corpo) {
+  const d = RL.el("details", { class: `rl-v-detalhes ${cls}` }, RL.el("summary", {}, titulo), ...corpo);
+  d.open = aberto;
+  d.addEventListener("toggle", () => (aoMudar(d.open), chrome.storage.local.set({ [chave]: d.open })));
+  return d;
+}
+
+const fmtPct = (p, tem) =>
+  tem ? (p > 0 ? "+" : p < 0 ? "−" : "") + new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(Math.abs(p)) + "%" : "—";
+
+// --- Rolimon's x RoUtility ------------------------------------------------------
+// Segunda opiniao de Value (routility.io, que se diz mais preciso). O veredito
+// continua pelo Rolimon's; aqui vai a mesma conta com o Value deles e, fechada,
+// a tabela item a item. Credito que eles exigem: "Data from RoUtility" com
+// link, visivel onde o dado aparece.
+const creditoRU = () => RL.el("a", { class: "rl-ru-credito", href: "https://routility.io", target: "_blank", rel: "noopener" }, "Data from RoUtility");
+
+function linhaRU(dou, recebo, v, avisos) {
+  const p = dou.valueRU ? ((recebo.valueRU - dou.valueRU) / dou.valueRU) * 100 : 0;
+  const vRU = veredito(p, avisos);
+  return RL.el("div", { class: "rl-ru-linha" },
+    RL.el("span", {}, "RoUtility: ", RL.el("b", { class: `rl-ru-${vRU}` }, `${fmtPct(p, dou.valueRU)} · ${VEREDITO[vRU]}`)),
+    vRU !== v ? RL.el("span", { class: "rl-ru-discorda" }, "discorda do Rolimon's") : "",
+    creditoRU());
+}
+
+function tabelaRU(dou, recebo) {
+  const cel = (i) => {
+    const d = i.ru == null ? null : (i.ru - i.value) / (i.value || 1);
+    return [
+      RL.el("span", { class: "rl-vc-nome", title: i.nome }, i.nome),
+      RL.el("span", { class: "rl-ru-num", title: i.rapBased ? "Sem Value: RAP" : "" }, RL.num(i.value) + (i.rapBased ? "*" : "")),
+      RL.el("span", { class: "rl-ru-num", title: i.ruRap ? "Sem Value: RAP" : "" }, i.ru == null ? "—" : RL.num(i.ru) + (i.ruRap ? "*" : "")),
+      RL.el("span", { class: `rl-ru-num ${d == null || Math.abs(d) < 0.1 ? "" : d > 0 ? "rl-vc-sobe" : "rl-vc-cai"}` }, d == null ? "" : pct(i.value, i.ru) || "0%"),
+    ];
+  };
+  const total = (l) => [
+    RL.el("span", { class: "rl-ru-total" }, "Total" + (l.robux ? " (com Robux)" : "")),
+    RL.el("span", { class: "rl-ru-num rl-ru-total" }, RL.num(l.value)),
+    RL.el("span", { class: "rl-ru-num rl-ru-total" }, RL.num(l.valueRU)),
+    RL.el("span", { class: "rl-ru-num rl-ru-total" }, pct(l.value, l.valueRU)),
+  ];
+  return RL.el("div", {},
+    RL.el("div", { class: "rl-ru-grade" },
+      ["", "Rolimon's", "RoUtility", ""].map((t) => RL.el("span", { class: "rl-ru-cab" }, t)),
+      ["Você dá", "Você recebe"].flatMap((rot, k) => {
+        const l = k ? recebo : dou;
+        return [RL.el("span", { class: "rl-vc-lado" }, rot), ...l.itens.flatMap(cel), ...total(l)];
+      })),
+    RL.el("div", { class: "rl-troca-nota" }, "* sem Value, conta o RAP. — = item que o RoUtility não tem (pacote ou limitado novo); na soma dele entra o Value do Rolimon's. ", creditoRU()));
+}
+
+// --- Value changes -------------------------------------------------------------
+// A tabela da /valuechanges do Rolimon's, so com os itens da troca: ultima
+// mudanca de Value e quando ("RAP based" = item sem Value ate ali). Item que
+// continua RAP based nao tem mudanca: vai o RAP de 30 dias atras -> agora.
+// Preenche depois do veredito, sem segurar ele (paginas pesadas do Rolimon's).
+const quandoFoi = (t) => {
+  const d = Math.floor((Date.now() - t) / 86_400_000);
+  return d < 1 ? "hoje" : d < 30 ? `há ${d} d` : d < 365 ? `há ${Math.floor(d / 30)} m` : `há ${Math.floor(d / 365)} a`;
+};
+const vcNum = (n) => (n == null ? "RAP based" : RL.num(n, n >= 10_000));
+
+function linhaMudanca(i, d) {
+  const nome = RL.el("span", { class: "rl-vc-nome", title: i.nome }, i.nome);
+  if (i.rapBased) {
+    const tem = d?.rap && d.rap30;
+    const cls = !tem || d.rap === d.rap30 ? "" : d.rap > d.rap30 ? "rl-vc-sobe" : "rl-vc-cai";
+    return [
+      nome,
+      RL.el("span", { class: `rl-vc-mud ${cls}`, title: "Sem Value no Rolimon's: mudança do RAP" },
+        tem ? `RAP ${vcNum(d.rap30)} → ${vcNum(d.rap)} (${pct(d.rap30, d.rap) || "0%"})` : "RAP based"),
+      RL.el("span", { class: "rl-vc-quando" }, tem ? "30 d" : "—"),
+    ];
+  }
+  const [ult] = d?.mud || [];
+  if (!ult) return [nome, RL.el("span", { class: "rl-vc-mud" }, "sem mudança"), RL.el("span", { class: "rl-vc-quando" }, "—")];
+  const [t, de, para] = ult;
+  const cls = de == null || para == null || de === para ? "" : para > de ? "rl-vc-sobe" : "rl-vc-cai";
+  const hist = d.mud.map(([t, de, para]) => `${new Date(t).toLocaleDateString("pt-BR")}: ${vcNum(de)} → ${vcNum(para)}`).join("\n");
+  return [
+    nome,
+    RL.el("span", { class: `rl-vc-mud ${cls}`, title: hist }, `${vcNum(de)} → ${vcNum(para)}`),
+    RL.el("span", { class: "rl-vc-quando", title: new Date(t).toLocaleString("pt-BR") }, quandoFoi(t)),
+  ];
+}
+
+const tabelaVC = (lados, dados) =>
+  RL.el("div", { class: "rl-vc-grade" },
+    ["Você dá", "Você recebe"].flatMap((rot, k) => [
+      RL.el("span", { class: "rl-vc-lado" }, rot),
+      ...lados[k].itens.flatMap((i) => linhaMudanca(i, dados[RL.chaveRef(i)])),
+    ]));
+
+let vcMemo = { assinatura: "", dados: null };
+async function preencherVC(lados, assinatura) {
+  if (vcMemo.assinatura !== assinatura) {
+    const itens = lados.flatMap((l) => l.itens).map((i) => ({ id: i.id, pacote: i.pacote, rapBased: i.rapBased }));
+    const dados = await RL.call("mudancasValue", { itens }).catch(() => null);
+    if (dados) vcMemo = { assinatura, dados };
+  }
+  const box = document.querySelector(".rl-troca-resumo");
+  const corpo = box?.dataset.rlAssinatura === assinatura && box.querySelector(".rl-vc-corpo");
+  if (!corpo) return; // mudou de troca enquanto carregava
+  corpo.replaceChildren(vcMemo.assinatura === assinatura ? tabelaVC(lados, vcMemo.dados) : RL.el("div", { class: "rl-troca-nota" }, "O Rolimon's não respondeu."));
+}
 
 function avisosDaTroca(dou, recebo) {
   const av = []; // { nivel: 3 pesado | 2 medio | 1 info, curto, longo, cls }
@@ -228,9 +407,7 @@ function resumo(depoisDe, dou, recebo) {
   const avisos = avisosDaTroca(dou, recebo);
   const v = veredito(p, avisos);
   const motivo = avisos.find((a) => a.nivel >= 2);
-  const pctTxt = dou.value
-    ? (p > 0 ? "+" : p < 0 ? "−" : "") + new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(Math.abs(p)) + "%"
-    : "—";
+  const pctTxt = fmtPct(p, dou.value);
   const frase = saldo > 0 ? `Você ganha ${RL.num(saldo)} de Value` : saldo < 0 ? `Você perde ${RL.num(-saldo)} de Value` : "Mesmo Value dos dois lados";
   const demDou = demandaDoLado(dou), demRecebo = demandaDoLado(recebo);
 
@@ -260,16 +437,31 @@ function resumo(depoisDe, dou, recebo) {
     detalhesAbertos = detalhes.open;
     chrome.storage.local.set({ calcDetalhes: detalhes.open });
   });
+  const vc = RL.el("details", { class: "rl-v-detalhes rl-vc" },
+    RL.el("summary", {}, "Value changes"),
+    RL.el("div", { class: "rl-vc-corpo" }, RL.el("div", { class: "rl-troca-nota" }, "Carregando do Rolimon's…")));
+  vc.open = vcAberto;
+  vc.addEventListener("toggle", () => {
+    vcAberto = vc.open;
+    chrome.storage.local.set({ calcVC: vc.open });
+  });
 
   box.className = `rl-troca-resumo rl-v-${v}`;
+  // Duas colunas: o veredito (esq) e o resto (dir). Fora da tela compacta as
+  // duas sao blocos um embaixo do outro, igual antes.
   box.replaceChildren(
-    RL.el("div", { class: "rl-v-topo" },
-      RL.el("span", { class: "rl-v-selo" }, VEREDITO[v]),
-      RL.el("button", { class: "rl-print", type: "button", "aria-label": "Esconder números de série (#) pra tirar print", onclick: () => RL.alternarSerial() }, "#")),
-    RL.el("div", { class: "rl-v-numero" }, pctTxt),
-    RL.el("div", { class: "rl-v-frase" }, frase),
-    motivo ? RL.el("div", { class: "rl-v-motivo" }, `Atenção: ${motivo.curto}.`) : "",
-    detalhes
+    RL.el("div", { class: "rl-v-esq" },
+      RL.el("div", { class: "rl-v-topo" },
+        RL.el("span", { class: "rl-v-selo" }, VEREDITO[v]),
+        RL.el("button", { class: "rl-print", type: "button", "aria-label": "Esconder números de série (#) pra tirar print", onclick: () => RL.alternarSerial() }, "#")),
+      RL.el("div", { class: "rl-v-numero" }, pctTxt),
+      RL.el("div", { class: "rl-v-frase" }, frase)),
+    RL.el("div", { class: "rl-v-dir" },
+      dou.temRU || recebo.temRU ? linhaRU(dou, recebo, v, avisos) : "",
+      motivo ? RL.el("div", { class: "rl-v-motivo" }, `Atenção: ${motivo.curto}.`) : "",
+      detalhes,
+      vc,
+      dou.temRU || recebo.temRU ? sanfona("rl-ru", "Rolimon's × RoUtility", ruAberto, "calcRU", (a) => (ruAberto = a), tabelaRU(dou, recebo)) : "")
   );
 }
 
@@ -283,27 +475,44 @@ RL.register({
       document.querySelector(".rl-troca-resumo")?.remove(); // troca fechada
       return;
     }
-    const b = await RL.rolimons();
+    const [b, ru] = await Promise.all([RL.rolimons(), RL.routility()]);
     ofertas.slice(0, 2).forEach((of) => (chipsNosCards(of, b), valorNosCards(of, b))); // idempotente: roda sempre
-    const [dou, recebo] = ofertas.slice(0, 2).map((of) => lerOferta(of, b));
+    ofertas.slice(0, 2).forEach((of) => ruNosCards(of, ru));
+    const [dou, recebo] = ofertas.slice(0, 2).map((of) => lerOferta(of, b, ru));
     await precosDaTroca([dou, recebo]);
     rapNosCards(ofertas[0], dou);
     rapNosCards(ofertas[1], recebo);
 
     // O observer chama isto a cada mudanca no DOM, inclusive as nossas. So
     // reescreve quando a troca muda, senao entraria em loop.
-    const assinatura = JSON.stringify([dou.itens.map((i) => i.id), dou.robux, recebo.itens.map((i) => i.id), recebo.robux]);
+    const assinatura = JSON.stringify([dou.itens.map((i) => i.id), dou.robux, recebo.itens.map((i) => i.id), recebo.robux, !!ru]);
     const box = document.querySelector(".rl-troca-resumo");
-    const ancora = () => ofertas[1].querySelector(".rl-troca-linha") || ofertas[1];
+    const temRU = dou.temRU || recebo.temRU;
+    // Na /trades os dois lados dividem um container: o quadro vai depois dele,
+    // na largura inteira (tela numa tela so, trades-layout.js). Na janela de
+    // montar troca, embaixo da linha de Value do segundo lado.
+    const ancora = () => {
+      const grade = ofertas[0].parentElement;
+      const compacta = document.documentElement.classList.contains("rl-troca-compacta");
+      if (compacta && grade === ofertas[1].parentElement && grade.closest(".trades-list-detail")) return grade;
+      // Tela de enviar, compacta: o quadro vira filho do corpo (faixa embaixo
+      // dos dois inventarios), depois do ultimo bloco de oferta.
+      const corpo = compacta && ofertas[0].closest(".trade-request-window-body");
+      if (corpo) return [...corpo.querySelectorAll(":scope > .trade-request-window-offers-parent")].at(-1);
+      return ofertas[1].querySelector(".rl-troca-linha-ru") || ofertas[1].querySelector(".rl-troca-linha") || ofertas[1];
+    };
     const emDia =
       box?.dataset.rlAssinatura === assinatura &&
       box.previousElementSibling === ancora() &&
-      ofertas.every((of) => of.querySelector(".rl-troca-linha"));
+      ofertas.every((of) => of.querySelector(".rl-troca-linha") && (!temRU || of.querySelector(".rl-troca-linha-ru")));
     if (emDia) return;
 
     linhaValue(ofertas[0], dou);
     linhaValue(ofertas[1], recebo);
+    linhaValueRU(ofertas[0], dou, temRU);
+    linhaValueRU(ofertas[1], recebo, temRU);
     resumo(ancora(), dou, recebo);
     document.querySelector(".rl-troca-resumo").dataset.rlAssinatura = assinatura;
+    preencherVC([dou, recebo], assinatura);
   },
 });

@@ -335,7 +335,10 @@ const callP = (k, p = {}) =>
 const fmt = (n) => new Intl.NumberFormat("pt-BR").format(n);
 const hora = (t) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-let an = null, anInfo = null, anInv = [], anBase = {}, anThumbs = {}, filtroInv = "";
+let an = null, anInfo = null, anInv = [], anBase = {}, anThumbs = {}, filtroInv = "", anMaiores = [];
+
+// Modo "maiores": o background escolhe na hora de postar; aqui so a previa.
+const carregarMaiores = async () => (anMaiores = an.maiores ? await callP("maioresAnuncio").catch(() => []) : []);
 
 async function montarAnuncio() {
   const box = $("anuncio");
@@ -356,7 +359,7 @@ async function montarAnuncio() {
   anInv = inv || [];
   anBase = base.items || {};
   for (const it of anInv) anThumbs[it.id] = it.thumb;
-  await thumbsDoPedido();
+  await Promise.all([thumbsDoPedido(), carregarMaiores()]);
   desenharAnuncio();
 }
 
@@ -379,6 +382,7 @@ async function salvarAnuncio(patch = {}) {
   }
   anInfo = await callP("anuncio");
   an = { ...anInfo.anuncio };
+  if ("maiores" in patch) await carregarMaiores();
   desenharAnuncio();
 }
 
@@ -395,17 +399,20 @@ function desenharAnuncio() {
   const box = $("anuncio");
   const soma = (ids, k) => ids.reduce((s, id) => s + valorDe(id)[k], 0);
 
+  const ofertaIds = an.maiores ? anMaiores : an.oferta;
   const oferta = [0, 1, 2, 3].map((i) => {
-    const id = an.oferta[i];
+    const id = ofertaIds[i];
     if (!id) return slot(null);
     const v = valorDe(id);
+    if (an.maiores) return slot([el("img", { src: anThumbs[id] || "", alt: "" }), el("span", {}, v.nome)], `${v.nome} · Value ${fmt(v.value)}`, () => {});
     return slot([el("img", { src: anThumbs[id] || "", alt: "" }), el("span", {}, v.nome)], `${v.nome} · clique pra tirar`,
       () => salvarAnuncio({ oferta: an.oferta.filter((x) => x !== id) }));
   });
-  const pedidos = [...an.pedido.map((id) => ({ id })), ...an.tags.map((t) => ({ tag: t }))];
+  const pedidos = an.maiores ? [{ tag: "any", fixo: true }] : [...an.pedido.map((id) => ({ id })), ...an.tags.map((t) => ({ tag: t }))];
   const pedido = [0, 1, 2, 3].map((i) => {
     const p = pedidos[i];
     if (!p) return slot(null);
+    if (p.fixo) return slot(el("span", { class: "an-tag" }, TAG_NOME[p.tag]), "Pede qualquer coisa", () => {});
     if (p.tag)
       return slot(el("span", { class: "an-tag" }, TAG_NOME[p.tag]), "Clique pra tirar", () => salvarAnuncio({ tags: an.tags.filter((x) => x !== p.tag) }));
     const v = valorDe(p.id);
@@ -473,6 +480,9 @@ function desenharAnuncio() {
   const auto = el("input", { type: "checkbox", id: "an-auto" });
   auto.checked = !!an.auto;
   auto.addEventListener("change", () => salvarAnuncio({ auto: auto.checked }));
+  const maiores = el("input", { type: "checkbox", id: "an-maiores" });
+  maiores.checked = !!an.maiores;
+  maiores.addEventListener("change", () => salvarAnuncio({ maiores: maiores.checked }));
   const postar = el("button", { class: "btn btn-claro" }, "Postar agora");
   postar.addEventListener("click", async () => {
     postar.disabled = true;
@@ -489,7 +499,7 @@ function desenharAnuncio() {
   const partes = [];
   if (log.ultimo) partes.push(`Último: ${hora(log.ultimo)}`);
   if (an.auto && anInfo.proximo) partes.push(`Próximo: ${hora(anInfo.proximo)}`);
-  partes.push(`${anInfo.hoje} de ${anInfo.max} nas últimas 24h`);
+  partes.push(`${anInfo.hoje} nas últimas 24h`);
   const status = el("div", { class: "an-status" },
     log.erro && (!log.ultimo || log.erroEm > log.ultimo) ? el("div", { class: "an-erro" }, `⚠ ${log.erro}`) : "",
     el("div", { class: "desc" }, partes.join(" · ")));
@@ -498,18 +508,24 @@ function desenharAnuncio() {
     el("div", { class: "linha" },
       el("div", { class: "txt" },
         el("div", { class: "nome" }, `Conta: ${anInfo.conta.nome}`),
-        el("div", { class: "desc" }, "O anúncio sai no nome dessa conta verificada no Rolimon's. Clique num item do anúncio pra tirar.")),
+        el("div", { class: "desc" }, "O anúncio sai no nome dessa conta verificada no Rolimon's." + (an.maiores ? "" : " Clique num item do anúncio pra tirar."))),
       el("a", { class: "btn", href: `https://www.rolimons.com/player/${anInfo.conta.id}`, target: "_blank" }, "Ver no Rolimon's")),
+    el("label", { class: "linha", for: "an-maiores" },
+      el("div", { class: "txt" },
+        el("div", { class: "nome" }, "Montar sozinho: seus 4 maiores itens, pedindo Qualquer"),
+        el("div", { class: "desc" }, "Na hora de cada post pega os 4 de maior Value fora de trade hold (o Rolimon's não aceita mais de 4).")),
+      el("span", { class: "sw" }, maiores, el("span"))),
     el("div", { class: "an-preview" },
-      lado("Você oferece", oferta, `Value ${fmt(soma(an.oferta, "value"))} · RAP ${fmt(soma(an.oferta, "rap"))}` + (an.robux ? ` · +${fmt(an.robux)} Robux` : "")),
-      lado("Você pede", pedido, `Value ${fmt(soma(an.pedido, "value"))}` + (an.tags.length ? ` · ${an.tags.length} tag(s)` : ""))),
-    el("div", { class: "an-bloco" }, el("div", { class: "nome" }, "Oferecer"), busca, grade,
+      lado("Você oferece", oferta, an.maiores && !anMaiores.length ? "Nenhum item fora de trade hold agora" :
+        `Value ${fmt(soma(ofertaIds, "value"))} · RAP ${fmt(soma(ofertaIds, "rap"))}` + (!an.maiores && an.robux ? ` · +${fmt(an.robux)} Robux` : "")),
+      lado("Você pede", pedido, an.maiores ? "Qualquer coisa" : `Value ${fmt(soma(an.pedido, "value"))}` + (an.tags.length ? ` · ${an.tags.length} tag(s)` : ""))),
+    an.maiores ? "" : el("div", { class: "an-bloco" }, el("div", { class: "nome" }, "Oferecer"), busca, grade,
       el("label", { class: "an-robux-linha" }, "Robux junto (opcional, até 50% do RAP):", robux)),
-    el("div", { class: "an-bloco" }, el("div", { class: "nome" }, "Pedir"), tags, pedirItem, lista),
+    an.maiores ? "" : el("div", { class: "an-bloco" }, el("div", { class: "nome" }, "Pedir"), tags, pedirItem, lista),
     el("label", { class: "linha", for: "an-auto" },
       el("div", { class: "txt" },
-        el("div", { class: "nome" }, `Repostar sozinho a cada ${anInfo.minutos} min`),
-        el("div", { class: "desc" }, `Só com o Edge aberto. ${anInfo.minutos} min e não 15 porque o Rolimon's aceita no máximo ${anInfo.max} anúncios por dia. Se der um erro que não resolve sozinho, desliga e te avisa.`)),
+        el("div", { class: "nome" }, "Postar sozinho sempre que der"),
+        el("div", { class: "desc" }, `Com o Edge aberto, posta assim que passa o cooldown de ${anInfo.minutos} min, até o limite do dia do Rolimon's. Se der um erro que não resolve sozinho, desliga e te avisa.`)),
       el("span", { class: "sw" }, auto, el("span"))),
     el("div", { class: "linha" }, status, postar)
   );

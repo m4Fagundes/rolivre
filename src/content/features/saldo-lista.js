@@ -61,11 +61,17 @@ RL.register({
       const nome = linha.querySelector(".text-lead");
       if (!s || !nome) continue;
       k = j + 1;
-      const chave = `${tipo}:${s.id}:${s.pct}:${s.projetado}`;
+      // "2:" = formato com o Value de cada lado. Sem isso, recarregando a
+      // extensao sem recarregar a pagina, a marca da versao velha segurava a linha.
+      const chave = `2:${tipo}:${s.id}:${s.pct}:${s.projetado}`;
       if (linha.dataset.rlSaldo === chave) continue;
       linha.dataset.rlSaldo = chave;
-      linha.querySelectorAll(".rl-saldo-lista").forEach((n) => n.remove());
+      linha.querySelectorAll(".rl-saldo-lista, .rl-saldo-valores").forEach((n) => n.remove());
       nome.append(seloDeSaldo(s));
+      // Value de cada lado na linha do status ("Open · 22,3 mil → 26 mil").
+      const status = linha.querySelector("div.text-date-hint");
+      if (status && !s.erro)
+        status.append(RL.el("span", { class: "rl-saldo-valores", title: "Value do Rolimon's: você dá → você recebe" }, ` · ${RL.num(s.dou, true)} → ${RL.num(s.recebo, true)}`));
     }
   },
 });

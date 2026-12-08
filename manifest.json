@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RoLivre",
-  "version": "0.17.1",
+  "version": "0.27.3",
   "description": "Melhorias no site da Roblox: valor de limitados inline, regiao dos servidores, tempo de jogo e aviso de lancamento de item.",
   "permissions": [
     "storage",
@@ -13,7 +13,8 @@
   ],
   "host_permissions": [
     "https://*.roblox.com/*",
-    "https://*.rolimons.com/*"
+    "https://*.rolimons.com/*",
+    "https://routility.io/*"
   ],
   "background": {
     "service_worker": "src/background.js",
@@ -39,6 +40,8 @@
         "src/content/features/aviso-preco.js",
         "src/content/features/anuncios.js",
         "src/content/features/troca.js",
+        "src/content/features/trades-layout.js",
+        "src/content/features/preencher-troca.js",
         "src/content/features/explorador.js",
         "src/content/features/card-item.js",
         "src/content/features/saldo-lista.js",

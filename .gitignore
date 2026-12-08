@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+
+# Pagina Ofertas (React): a chave do React Bits Pro e o codigo pago dele nao
+# vao pro git. O repositorio e publico e a licenca nao permite publicar o
+# codigo. O build (src/ofertas/assets) leva esse codigo junto, entao tambem fica fora.
+ofertas-app/.env.local
+ofertas-app/src/components/reactbits/
+src/ofertas/assets/
